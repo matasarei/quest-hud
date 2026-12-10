@@ -112,6 +112,25 @@ describe('camp', () => {
     expect(await stateOf($, 'meters')).toEqual({ window: 200_000, contextTokens: 180_000, contextPercent: 90 })
   })
 
+  test('a measurement takes the window from where the session compacts, which a summary breakdown gives', async ($, on) => {
+    engine(on)
+    world.window = 1_000_000
+    world.compaction = { rawMaxTokens: 400_000, autoCompactThreshold: 365_000, isAutoCompactEnabled: true }
+    await start($)
+    await $.session.measure({ context: { window: 1_000_000, tokens: 358_000, percent: 36 }, rateLimits: [], changed: ['context'] })
+    expect(await stateOf($, 'meters')).toEqual({ window: 365_000, contextTokens: 358_000, contextPercent: 98 })
+    // Only ever the breakdown estimated locally, which sends no request.
+    expect(world.breakdowns.filter(detail => detail !== undefined)).not.toEqual([])
+    expect(world.breakdowns.every(detail => detail === undefined || detail === 'summary')).toBe(true)
+  })
+
+  test('with no breakdown to read, MP stays measured against the model\'s window', async ($, on) => {
+    engine(on)
+    await start($)
+    await $.session.measure({ context: { window: 200_000, tokens: 20_000, percent: 10 }, rateLimits: [], changed: ['context'] })
+    expect(await stateOf($, 'meters')).toEqual({ window: 200_000, contextTokens: 20_000, contextPercent: 10 })
+  })
+
   test('a skipped compaction is no line', async ($, on) => {
     engine(on)
     on('session.compact', () => ({ skip: 'nothing to compact' }))

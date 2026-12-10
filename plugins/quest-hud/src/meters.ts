@@ -43,13 +43,38 @@ export const zoneLine = (zone: Zone): string => `${ZONE_LABEL[zone]} — ${ZONE_
 
 const clamp = (value: number): number => Math.min(100, Math.max(0, value))
 
-export const fromMeasure = (usage: UsageLike): Meters => {
+/** What a `summary` breakdown of the context says of where the session compacts, as far as the HUD reads it. */
+export type CompactionLike = { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean }
+
+const isTokens = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value) && value > 0
+
+/**
+ * The tokens MP is measured against: where auto-compaction runs, or with it off the
+ * compaction window, which may be smaller than the model's own. Undefined without a
+ * breakdown, or with none that can be used.
+ */
+export const compactionLimit = (breakdown: CompactionLike | undefined): number | undefined => {
+  if (isTokens(breakdown?.autoCompactThreshold)) return breakdown.autoCompactThreshold
+  return isTokens(breakdown?.rawMaxTokens) ? breakdown.rawMaxTokens : undefined
+}
+
+/**
+ * The figures as the HUD keeps them. With `limit`, where the session compacts, the
+ * window is that and the fill is measured against it: the engine's own percent is
+ * of the model's window, which a session that compacts sooner never reaches.
+ */
+export const fromMeasure = (usage: UsageLike, limit?: number): Meters => {
   const week = usage.rateLimits.find(limit => limit.kind === 'seven_day')
   const fiveHour = usage.rateLimits.find(limit => limit.kind === 'five_hour')
-  const meters: Meters = { window: usage.context.window }
+  const tokens = usage.context.tokens
+  const meters: Meters = { window: limit ?? usage.context.window }
 
-  if (usage.context.percent !== undefined) meters.contextPercent = usage.context.percent
-  if (usage.context.tokens !== undefined) meters.contextTokens = usage.context.tokens
+  if (limit !== undefined) {
+    if (tokens !== undefined) meters.contextPercent = Math.round((tokens / limit) * 100)
+  } else if (usage.context.percent !== undefined) {
+    meters.contextPercent = usage.context.percent
+  }
+  if (tokens !== undefined) meters.contextTokens = tokens
   if (week) meters.weekUsed = week.percentUsed
   if (week?.resetsAt !== undefined) meters.weekResetsAt = week.resetsAt
   if (fiveHour) meters.fiveHourUsed = fiveHour.percentUsed

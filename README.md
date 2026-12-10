@@ -20,7 +20,9 @@ play. Quest HUD is a Claude Code mod that draws your session that way, above the
 ```
 
 - **♥ HP**: what is left of your weekly usage window. It turns yellow below 40% and red below 20%.
-- **✦ MP**: what is left of the context window.
+- **✦ MP**: what is left of the context window, up to where the session auto-compacts, which can
+  come well before the model's own window. The status-line script below has only the model's window
+  to go by.
 - **⏾**: what is left of your 5-hour window, and the time it resets, as `⏾ 30% · 14:30`: the power
   sleep symbol, as even a wizard needs to rest. It shows once it runs low (under 50% left, whatever
   HP) and takes HP's colours; `bars = all` shows it always.
