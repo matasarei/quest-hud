@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { clockTime } from '../src/log'
-import { bandModel, bar, cellWidth, fiveLeft, fiveSegment, fromMeasure, healsIn, hintText, hpLeft, hpTone, mpLeft, shortTokens, showsFive, statusText, TONE_COLOR, ZONE_MEANING, zoneLine } from '../src/meters'
+import { bandModel, bar, cellWidth, compactionLimit, fiveLeft, fiveSegment, fromMeasure, healsIn, hintText, hpLeft, hpTone, mpLeft, shortTokens, showsFive, statusText, TONE_COLOR, ZONE_MEANING, zoneLine } from '../src/meters'
 import type { Meters, Quest, Task } from '../types'
 
 const NOW = Date.parse('2026-11-01T10:00:00Z')
@@ -36,6 +36,28 @@ describe('fromMeasure', () => {
 
   test('an account with no windows and a fresh context keeps only the window', () => {
     expect(fromMeasure({ context: { window: 200_000 }, rateLimits: [] })).toEqual({ window: 200_000 })
+  })
+  test('with a compaction limit, MP is measured against it, not the model\'s window', () => {
+    const usage = { context: { tokens: 358_000, window: 1_000_000, percent: 36 }, rateLimits: [] }
+    expect(fromMeasure(usage, 365_000)).toEqual({ window: 365_000, contextTokens: 358_000, contextPercent: 98 })
+    expect(mpLeft(fromMeasure(usage, 365_000))).toBe(2)
+  })
+
+  test('a compaction limit with a fresh context keeps it as the window, and MP full', () => {
+    expect(fromMeasure({ context: { window: 1_000_000 }, rateLimits: [] }, 365_000)).toEqual({ window: 365_000 })
+  })
+})
+
+describe('compactionLimit', () => {
+  test('is where auto-compaction runs, or the compaction window with it off', () => {
+    expect(compactionLimit({ rawMaxTokens: 400_000, autoCompactThreshold: 365_000, isAutoCompactEnabled: true })).toBe(365_000)
+    expect(compactionLimit({ rawMaxTokens: 400_000, isAutoCompactEnabled: false })).toBe(400_000)
+  })
+
+  test('is undefined with no breakdown, or none that can be used', () => {
+    expect(compactionLimit(undefined)).toBeUndefined()
+    expect(compactionLimit({ rawMaxTokens: 0, isAutoCompactEnabled: false })).toBeUndefined()
+    expect(compactionLimit({ rawMaxTokens: Number.NaN, autoCompactThreshold: Number.NaN, isAutoCompactEnabled: true })).toBeUndefined()
   })
 })
 

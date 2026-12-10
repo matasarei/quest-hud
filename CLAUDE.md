@@ -29,7 +29,10 @@ files only (`git grep -I`): perl dies on binary input.
 ## This project specifically
 
 - **It costs nothing.** Never `$.model.*`, `prompt.compose`, `prompt.context`, or
-  `$.session.usage({ breakdown })`; never `$.fs` writes. Nothing reaches the model.
+  `$.session.usage({ breakdown: 'full' })`; never `$.fs` writes. Nothing reaches the model.
+  The one breakdown read is `summary`, estimated locally with no request sent: it alone says
+  where the session compacts (`compactionLimit()`), which MP is measured against, as an account
+  or a setting can compact well before the model's window.
 - **Every hook observes.** It returns what `next(e)` resolved, unchanged, and closes with
   `.catch(($, e, next) => next(e))`. The HUD never rewrites or refuses anything, with one
   exception: `detail = status` adds `tail` to `PromptHint`, after the engine's line and never in

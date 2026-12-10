@@ -1,7 +1,7 @@
 // What the engine answers in these tests: nothing sits beneath the plugin, so
 // these hooks stand for it. `world` holds what a test changes between events.
 import { mock } from 'claude-code/testing'
-import type { AgentInfo, CommandInfo, FsEntry, On } from 'claude-code'
+import type { AgentInfo, CommandInfo, FsEntry, On, SessionContextBreakdown } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 export const world: {
@@ -44,6 +44,11 @@ export const world: {
   reads: string[]
   settings: Record<string, unknown>
   commands: CommandInfo[]
+  /** The model's window, and what a breakdown says of where the session compacts; undefined gives none. */
+  window: number
+  compaction?: { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean }
+  /** The breakdown each `$.session.usage` call asked for, undefined for none. */
+  breakdowns: unknown[]
   /** What grep prints; undefined when it cannot start. A held scan waits for `grepGate`. */
   grep: string | undefined
   grepGate?: Promise<void>
@@ -91,6 +96,8 @@ export const world: {
   reads: [],
   settings: {},
   commands: [],
+  window: 200_000,
+  breakdowns: [],
   grep: '',
   grepEnds: [],
   spawned: [],
@@ -101,6 +108,15 @@ export const world: {
 }
 
 export const NOW = Date.parse('2026-11-01T10:00:00Z')
+
+
+/** A breakdown as the engine gives one, empty but for where the session compacts. */
+const breakdownOf = (compaction: NonNullable<typeof world.compaction>): SessionContextBreakdown => ({
+  categories: [], totalTokens: 0, maxTokens: compaction.rawMaxTokens, rawMaxTokens: compaction.rawMaxTokens,
+  autocompactSource: 'clientdata', percentage: 0, gridRows: [], model: 'test', memoryFiles: [], mcpTools: [], agents: [],
+  isAutoCompactEnabled: compaction.isAutoCompactEnabled, apiUsage: null,
+  ...(compaction.autoCompactThreshold !== undefined && { autoCompactThreshold: compaction.autoCompactThreshold }),
+})
 
 export const engine = (on: On, store: Readonly<Record<string, unknown>> = {}) => {
   world.id = 's1'
@@ -126,6 +142,9 @@ export const engine = (on: On, store: Readonly<Record<string, unknown>> = {}) =>
   world.reads = []
   world.settings = {}
   world.commands = []
+  world.window = 200_000
+  world.compaction = undefined
+  world.breakdowns = []
   world.grep = ''
   world.grepGate = undefined
   world.grepEnds = []
@@ -205,7 +224,11 @@ export const engine = (on: On, store: Readonly<Record<string, unknown>> = {}) =>
   })
   on('command.register', () => ({ value: { command: 'quest-hud' } }))
   on('session.id', () => ({ value: world.id }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } }))
+  on('session.usage', (_, e) => {
+    world.breakdowns.push(e.breakdown)
+    const breakdown = e.breakdown !== undefined && world.compaction ? breakdownOf(world.compaction) : undefined
+    return { value: { startedAt: 0, context: { window: world.window, ...(breakdown && { breakdown }) }, rateLimits: [] } }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('skill.prompt', (_, e) => ({ text: e.text }))
   on('session.measure', (_, e) => ({ changed: e.changed }))

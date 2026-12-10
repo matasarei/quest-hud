@@ -12,7 +12,7 @@ import { unknownText, usageText } from '../src/help'
 import { levelLogText, levelText, levelUpText, NO_LEVEL_YET, rereadingText, scoutRidesText, STILL_READING } from '../src/levelup'
 import { bandLine, flavorStart } from '../src/flavor'
 import { appendEntry, castText, scoutCounts, scoutText } from '../src/log'
-import { bandModel, fiveLeft, fromMeasure, hintText, hpLeft, mpLeft, shortTokens, statusText, TONE_COLOR, ZONE_LABEL, zoneLine, type Bars } from '../src/meters'
+import { bandModel, compactionLimit, fiveLeft, fromMeasure, hintText, hpLeft, mpLeft, shortTokens, statusText, TONE_COLOR, ZONE_LABEL, zoneLine, type Bars } from '../src/meters'
 import { afterPrompt, cleanTitle, fromSkill } from '../src/quest'
 import { road, ROAD_ROWS_WANTED, roadArt, sceneFits, sceneZone } from '../src/road'
 import { atRest, bandFits, bandPortrait, bandRoom, nextMotion, REST, TRANSITION_STEPS, type Motion, type Transition } from '../src/scene'
@@ -93,12 +93,33 @@ async function openRoad($: EngineInterface): Promise<string> {
 }
 
 /**
+ * Where the session compacts, in tokens: the model's window is not the limit once an
+ * account, a setting or the engine compacts sooner. Only a breakdown of the context
+ * says it, and the `summary` one estimates on this machine and sends no request.
+ * Undefined where none can be read, and MP then stays on the model's window.
+ */
+async function compactsAt($: EngineInterface): Promise<number | undefined> {
+  try {
+    return compactionLimit((await $.session.usage({ breakdown: 'summary' })).context.breakdown)
+  } catch {
+    return undefined
+  }
+}
+
+/** The figures now, from the engine's plain usage call and where the session compacts. */
+async function measureNow($: EngineInterface): Promise<Meters> {
+  const [usage, limit] = await Promise.all([$.session.usage(), compactsAt($)])
+
+  return fromMeasure(usage, limit)
+}
+
+/**
  * The session's figures as last measured. A /clear wipes the host's state, and
  * neither session.start nor session.measure follows it, so until a unit moves
- * the engine's plain usage call, which costs nothing, is what still has them.
+ * the engine's usage call, which costs nothing, is what still has them.
  */
 async function currentMeters($: EngineInterface): Promise<Meters> {
-  return (await read($, meters)) ?? fromMeasure(await $.session.usage())
+  return (await read($, meters)) ?? (await measureNow($))
 }
 
 /** What /quest-hud:status answers: the quest, what its zone means, the tasks. */
@@ -608,8 +629,8 @@ export const register: Register = (on, options) => {
     // A start ends any turn the HUD thought was running, and its animation with it.
     await update($, isWorking, () => false)
     stopTimer()
-    const usage = await $.session.usage()
-    await update($, meters, () => fromMeasure(usage))
+    const measured = await measureNow($)
+    await update($, meters, () => measured)
 
     // Unasked, the engine places it only from 144 columns; below that it waits.
     if (detail === 'pane' && !isHidden) {
@@ -779,7 +800,8 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.measure', async ($, e, next) => {
-    await update($, meters, () => fromMeasure(e))
+    const limit = await compactsAt($)
+    await update($, meters, () => fromMeasure(e, limit))
 
     return next(e)
   }).catch(($, e, next) => next(e))
